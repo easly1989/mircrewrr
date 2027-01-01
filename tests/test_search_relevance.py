@@ -67,7 +67,10 @@ class FakePhpBB:
                 continue
             tw = _words(title)
             if params["terms"] == "all":
-                ok = bool(words) and words <= tw and not (words & PHPBB_STOP_WORDS)
+                if "|" in params["keywords"]:  # phpBB: a|b matches either word
+                    ok = bool(words & tw)
+                else:
+                    ok = bool(words) and words <= tw and not (words & PHPBB_STOP_WORDS)
             else:
                 ok = bool(words & tw) or title in dict(ANY_NOISE)
             if ok:
@@ -198,6 +201,22 @@ def test_season_packs_are_rewritten_for_tv_only_after_relevance(make_site):
     assert by_id["10"].title == "Nobody Wants This - S01 [COMPLETA] ITA"
     assert by_id["10"].link.endswith("t=10")
     assert by_id["11"].title == "Nobody Wants This Stagione 1 ITA"
+
+
+@pytest.mark.parametrize("month,keywords,expected", [
+    (1, "2026|2027", ["Film (2026) ITA", "Nuovo (2027) ITA"]),
+    (3, "2026|2027", ["Film (2026) ITA", "Nuovo (2027) ITA"]),
+    (4, "2027", ["Nuovo (2027) ITA"]),
+    (12, "2027", ["Nuovo (2027) ITA"]),
+])
+def test_empty_query_includes_the_previous_year_until_march(make_site, monkeypatch, month, keywords, expected):
+    """In January new topics still carry last year's date: searching only the new year empties the RSS feed."""
+    site, scraper = make_site()
+    monkeypatch.setattr(site_module, "datetime", SimpleNamespace(now=lambda: datetime(2027, month, 1)))
+    monkeypatch.setattr(sys.modules[__name__], "CORPUS",
+                        [("Vecchio (2025) ITA", MOVIES), ("Film (2026) ITA", MOVIES), ("Nuovo (2027) ITA", MOVIES)])
+    assert _titles(site.search("", [2000], None, None)) == expected
+    assert [c[:2] for c in scraper.calls] == [(keywords, "all")]
 
 
 def test_empty_query_is_not_filtered(make_site, monkeypatch):
