@@ -287,6 +287,8 @@ class MircrewSite(BaseSite):
     # === SEARCH ===
 
     MAX_FALLBACK_ATTEMPTS = 5
+    # An empty query also matches the previous year up to this month (March).
+    PREVIOUS_YEAR_MONTHS = 3
     # Each running search holds parsed pages in memory; 16 at once (one per waitress
     # thread) pushed the process to its 256 MiB limit (#71). Extra searches queue here.
     MAX_CONCURRENT_SEARCHES = 3
@@ -323,14 +325,22 @@ class MircrewSite(BaseSite):
             if idle:
                 _release_memory()
 
+    def _recent_years(self) -> str:
+        """Keywords for an empty query: the current year. Until PREVIOUS_YEAR_MONTHS most new
+        topics still carry the previous one, so match either (phpBB reads | as OR; terms=any does not)."""
+        now = datetime.now()
+        if now.month <= self.PREVIOUS_YEAR_MONTHS:
+            return f"{now.year - 1}|{now.year}"
+        return str(now.year)
+
     def _search(self, query: str, categories: Optional[List[int]],
                 target_season: Optional[int], target_episode: Optional[int]) -> List[TorznabResult]:
         """Ricerca con normalizzazione, retry terms=any, fallback progressivo e ranking."""
         scraper = self._logged_in_scraper()
 
         normalized = parser.normalize_search_query(query)
-        keywords = normalized if normalized else str(datetime.now().year)
-        # Empty query (RSS sync / Prowlarr test) searches the current year: nothing to filter on.
+        keywords = normalized or self._recent_years()
+        # Empty query (RSS sync / Prowlarr test) searches the year: nothing to filter on.
         rq = normalized or None
 
         logger.info(f"Search query: '{query}' -> normalized: '{keywords}'")
